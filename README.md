@@ -1,55 +1,52 @@
 # ktor-sse-hub
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![CI](https://github.com/Trysac/u522-ktor-sse-hub/actions/workflows/ci.yml/badge.svg)](https://github.com/Trysac/u522-ktor-sse-hub/actions/workflows/ci.yml)
+Named Server-Sent Events channels for Ktor with bounded queues, heartbeats and replay of missed events after a reconnection.
 
-Adds named Server-Sent Events channels to Ktor with bounded queues, heartbeats and replay of missed events after a reconnection
+The SSE route of Ktor sends events to one client; channels, slow clients and replay after a lost connection are left to each project. `ktor-sse-hub` provides them in process, on top of `respondBytesWriter` (the Ktor SSE plugin is not used). Sharing channels between servers, storing events on disk and WebSocket are not supported.
 
-## Problem
+## Installation
 
-Describe in two or three sentences the concrete problem this utility solves, who hits it, and what
-they do today without it. Replace this paragraph when the first real feature lands.
-
-## Install
-
-Maven coordinates `io.github.trysac:ktor-sse-hub`. Until it is published to Maven Central, clone
-this repository next to your project and use it as a Gradle included build:
+The package is not published. Clone the repository next to your project and use a composite build in your `settings.gradle.kts`:
 
 ```kotlin
-// settings.gradle.kts of your project
 includeBuild("../u522-ktor-sse-hub")
-
-// build.gradle.kts of your project
-dependencies {
-    implementation("io.github.trysac:ktor-sse-hub")
-}
 ```
 
-Requires Java 21 or newer. No dependencies outside the Kotlin standard library.
+then depend on `io.github.trysac:ktor-sse-hub:0.1.0`.
 
 ## Usage
 
 ```kotlin
-import io.github.trysac.ktor_sse_hub.Text
+import io.github.trysac.ktor_sse_hub.*
+import io.ktor.server.routing.routing
 
-// normalize trims surrounding whitespace and lower-cases the text.
-val name = Text.normalize("  Hello World ") // "hello world"
-
-// Blank input is rejected explicitly instead of returning an empty string.
-Text.normalize("   ") // throws BlankInputException ("input is blank")
+val hub = SseHub(HubConfig())
+routing { hubEvents("/events/{channel}", hub) { call -> call.request.headers["X-Token"] != null } }
+val id = hub.publish("news", HubEvent("hello", event = "greeting"))
+println("published $id: ${hub.stats("news")}")
+hub.close()
 ```
 
-## Documentation
+## API summary
 
-- [Architecture](docs/ARCHITECTURE.md) and [decisions](docs/decisions/)
-- [Testing](docs/TESTING.md) and [security](docs/SECURITY.md)
-- [Project record](docs/PROJECT.md) and [stack](docs/STACK.md)
-- [Changelog](CHANGELOG.md) and [contributing guide](CONTRIBUTING.md)
+- `SseHub(config)` with `publish(channel, event)`, which returns the id assigned to the event (the `id` of the given `HubEvent` is ignored). Ids grow by one per channel, starting at 1.
+- `subscribe(channel, lastEventId)` returns a `Flow<HubEvent>`. A client sending `Last-Event-ID: 5` receives id 6 and later events from the retained history (`historySize` events, 100 by default). If the history no longer holds the next id, the first event is named `reset` and the whole history follows. A malformed `Last-Event-ID` is ignored and no replay is sent.
+- `hubEvents(path, hub, channelParameter, authorize)` registers a GET route. It answers `Content-Type: text/event-stream` and `Cache-Control: no-store`. A refused `authorize` gets 403 and no stream; an invalid channel name gets 400; a request for a new channel when `maxChannels` channels are all in use gets 503.
+- `HubEvent(data, event, id)` renders itself with `toSseText()`. Each line of `data` becomes a `data:` line. The event name must be 1 to 128 characters without a line break.
+- A subscriber with more than `queueSize` waiting events (256 by default) is closed with `SlowConsumerException` (code `slow_consumer`); the other subscribers keep receiving. The HTTP response then ends with an `event: close` notice carrying `data: SlowConsumer`.
+- A `: ping` comment is sent after `heartbeat` (15 seconds by default) without events.
+- `stats(channel)` returns `ChannelStats` with `subscribers`, `published` and `dropped`. `dropped` counts events that did not fit in a slow subscriber's queue.
+- `close()` ends every stream; a later `publish` or `subscribe` throws `HubClosedException` (code `hub_closed`).
+- Limits: channel names are 1 to 128 characters without control characters; event data is limited to `maxEventBytes` (65536 bytes by default); `maxChannels` (1000 by default) channels are kept, and idle channels are evicted first.
+- Errors: `HubException` is the base class; every error has a stable `code`. Invalid arguments throw `IllegalArgumentException`.
+
+See [SECURITY.md](docs/SECURITY.md) for the threat model and the limits of this library.
 
 ## How to verify
 
-Run `make ci` from the repository root. It runs the same gate as the factory and CI, and it must pass before a pull request.
+```
+java scripts/Gradle.java test
+java scripts/Check.java
+```
 
-## License
-
-[MIT](LICENSE) (c) 2026 Miguel Gomez
+The tests start the real Ktor framework with `testApplication`; no network is used. One test runs 50 subscribers and 200 events and compares their order.

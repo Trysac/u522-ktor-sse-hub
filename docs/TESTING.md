@@ -4,31 +4,25 @@
 
 ```sh
 java scripts/Gradle.java test   # JUnit 5 and jqwik tests
-java scripts/Check.java         # every gate, as CI and the factory run it
+java scripts/Check.java         # every gate
 ```
 
 ## Policy
 
-- Line coverage of the library (measured by Kover) must stay at or above 80 %; the gate fails
-  below it.
-- Tests exercise the public API. They assert every observable effect: returned values, thrown
-  exceptions (`assertThrows<T>`) and their messages.
-- Property tests (jqwik `@Property`) state invariants such as idempotence or round trips.
-- Each bug fix starts with a failing test that reproduces it.
-- Tests are deterministic: no network, no wall clock, no dependence on test order.
+- Tests exercise the public API and assert the observable effects: returned values, thrown exceptions (`assertThrows<T>`) and their codes.
+- Property tests (jqwik `@Property`) compare the replay of `subscribe` with a simple model of the history.
+- Tests are deterministic in intent: the HTTP tests run in `testApplication` without network access. The heartbeat and slow-consumer tests rely on timing and waiting helpers.
 
 ## Tiers
 
-- Local tier (every gate run, coverage measured here): unit and property tests, plus conformance
-  on small fixtures kept in the repository.
-- CI tier: conformance that needs an external tool or a download. Tag the test class or function
-  with `@Tag("conformance")`; the Gradle test task excludes the tag unless `FABRICA_CI=1`, while
-  the lint gate always compiles it. The CI `conformance` job sets `FABRICA_CI=1` and runs the full
-  suite. Tools are installed by the optional `ci/conformance-setup.sh` (bash, CI only; verify every
-  download against a pinned SHA-256), and tests skip cleanly (`Assumptions.assumeTrue`) when their
-  tool is missing.
+All tests run in one tier under the Gradle test task: JUnit 5 example tests and jqwik property tests. No external service or download is required.
 
 ## Layout
 
-Tests live in `src/test/kotlin/` in the library's package, one `*Test.kt` class per area.
-Fixtures and golden files go in `src/test/resources/fixtures/`.
+Tests live in `src/test/kotlin/io/github/trysac/ktor_sse_hub/`:
+
+- `HubEventTest.kt`: wire format of `HubEvent.toSseText()`, multi-line data, id and event name rendering, and rejection of invalid event names.
+- `SseHubTest.kt`: the hub without HTTP: id sequence, stats, replay after `Last-Event-ID`, `reset` when the history lost the id, replay then live events, slow subscriber closure, `close` behavior, channel limit eviction and errors, and config validation.
+- `SseHubPropertiesTest.kt`: a jqwik property comparing replay against a model over random counts, history sizes and last ids.
+- `HubEventsRouteTest.kt`: the Ktor route through `testApplication`: headers, 403 and 400 responses, closed hub, `Last-Event-ID` replay, `reset`, slow client `close` notice, `ping` on a quiet channel, and 50 subscribers receiving 200 events in order.
+- `TestSupport.kt`: helpers `awaitSubscribers` and `collectReplay` shared by the tests.
