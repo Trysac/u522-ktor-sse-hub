@@ -18,13 +18,20 @@ then depend on `io.github.trysac:ktor-sse-hub:0.1.0`.
 
 ```kotlin
 import io.github.trysac.ktor_sse_hub.*
+import io.ktor.server.application.Application
 import io.ktor.server.routing.routing
 
-val hub = SseHub(HubConfig())
-routing { hubEvents("/events/{channel}", hub) { call -> call.request.headers["X-Token"] != null } }
-val id = hub.publish("news", HubEvent("hello", event = "greeting"))
-println("published $id: ${hub.stats("news")}")
-hub.close()
+fun Application.module(hub: SseHub) {
+    routing {
+        hubEvents("/events/{channel}", hub) { call -> call.request.headers["X-Token"] != null }
+    }
+}
+
+fun publishExample(hub: SseHub) {
+    val id = hub.publish("news", HubEvent("hello", event = "greeting"))
+    println("published $id: ${hub.stats("news")}")
+    hub.close()
+}
 ```
 
 ## API summary
