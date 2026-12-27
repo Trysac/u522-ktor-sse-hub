@@ -9,4 +9,5 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Add `SseHub`, `HubConfig`, `HubEvent`, `hubEvents`, `ChannelStats` and `HubClosedException`: named SSE channels for Ktor with bounded queues, heartbeats and replay after reconnection.
 - Initial project structure from the factory utility template.
